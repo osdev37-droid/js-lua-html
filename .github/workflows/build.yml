@@ -1,59 +1,78 @@
 
-name: JS-Lua Build
+name: JS-Lua Build on YML
 
 on:
   push:
-    branches:
-      - master
+    branches: [master]
   pull_request:
-    branches:
-      - master
+    branches: [master]
   workflow_dispatch:
 
 jobs:
   build:
-    name: Compile JS-Lua
+    name: Compile JS-Lua in YML
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '8'
 
-      - name: Check project files
+      - name: Inspect Java sources
         run: |
-          test -f lib/gwt/gwt-user.jar
-          test -d lib/aelua/jslua
-          test -d java
+          echo "Searching for JS-Lua entry point..."
+          find java lib/aelua/jslua -type f \
+            \( -name 'Main.java' -o -name 'Main.gwt.xml' \) -print
 
-      - name: Create output directory
+          echo "Checking package declarations..."
+          grep -R -n \
+            --include="*.java" \
+            "package ru.aagg.jslua" \
+            java lib/aelua/jslua || true
+
+          echo "Checking GWT module..."
+          find java lib/aelua/jslua -name '*.gwt.xml' -print
+
+      - name: Prepare build
         run: mkdir -p war/WEB-INF/classes
 
-      - name: Compile JS-Lua
-        run: |
-          javac \
-            -encoding UTF-8 \
-            -d war/WEB-INF/classes \
-            -classpath "lib/gwt/*" \
-            $(find lib/aelua/jslua -name '*.java')
-
       - name: Compile Java sources
+        shell: bash
         run: |
+          mapfile -d '' SOURCES < <(
+            find lib/aelua/jslua java -name '*.java' -print0
+          )
+
+          if [ ${#SOURCES[@]} -eq 0 ]; then
+            echo "ERROR: No Java sources found!"
+            exit 1
+          fi
+
           javac \
             -encoding UTF-8 \
-            -d war/WEB-INF/classes \
+            -source 8 \
+            -target 8 \
+            -nowarn \
+            -g \
             -classpath "lib/gwt/*:war/WEB-INF/classes" \
-            $(find java -name '*.java')
+            -d war/WEB-INF/classes \
+            "${SOURCES[@]}"
 
       - name: Copy resources
         run: |
-          find java -type f ! -name '*.java' \
-            -exec cp --parents {} war/WEB-INF/classes/ \;
+          if [ -d java ]; then
+            find java -type f ! -name '*.java' -print0 |
+            while IFS= read -r -d '' file; do
+              destination="war/WEB-INF/classes/${file#java/}"
+              mkdir -p "$(dirname "$destination")"
+              cp "$file" "$destination"
+            done
+          fi
 
       - name: Compile GWT
         run: |
@@ -63,6 +82,7 @@ jobs:
             ru.aagg.jslua.Main
 
       - name: Upload build
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: JS-Lua-build
