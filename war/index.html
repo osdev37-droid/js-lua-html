@@ -4,12 +4,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JS-Lua | LÖVE Player</title>
+<title>JS-Lua - LÖVE Player</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
 <style>
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
     margin: 0;
@@ -19,23 +19,15 @@ body {
 }
 
 header {
-    height: 60px;
+    padding: 16px 22px;
     background: #222938;
     border-bottom: 1px solid #394153;
     display: flex;
-    align-items: center;
     justify-content: space-between;
-    padding: 0 20px;
+    align-items: center;
 }
 
-header h1 {
-    font-size: 20px;
-}
-
-#status {
-    font-size: 12px;
-    color: #aab7ca;
-}
+h1 { font-size: 20px; margin: 0; }
 
 main {
     max-width: 1100px;
@@ -64,23 +56,15 @@ button:hover, .file-button:hover {
     filter: brightness(1.2);
 }
 
-#run {
-    background: #2688e8;
-}
+#run { background: #2688e8; }
+#stop { background: #c44747; }
+#fullscreen { background: #52627b; }
 
-#stop {
-    background: #c44747;
-}
-
-#fullscreen {
-    background: #52627b;
-}
-
-#file {
+#folder {
     display: none;
 }
 
-.game-container {
+#game-container {
     width: 100%;
     aspect-ratio: 16 / 9;
     min-height: 300px;
@@ -88,7 +72,6 @@ button:hover, .file-button:hover {
     border: 2px solid #394153;
     border-radius: 8px;
     overflow: hidden;
-    position: relative;
 }
 
 #love-frame {
@@ -100,15 +83,18 @@ button:hover, .file-button:hover {
 }
 
 #placeholder {
-    position: absolute;
-    inset: 0;
+    min-height: 300px;
     display: flex;
     align-items: center;
     justify-content: center;
     text-align: center;
     color: #8e9bb0;
-    padding: 20px;
-    pointer-events: none;
+    background: #080a0f;
+}
+
+#love-frame[hidden],
+#placeholder[hidden] {
+    display: none;
 }
 
 h2 {
@@ -116,16 +102,27 @@ h2 {
     margin: 22px 0 12px;
 }
 
-.info {
-    color: #9ba8bc;
+#log {
+    background: #10131c;
+    border: 1px solid #394153;
+    border-radius: 7px;
+    min-height: 90px;
+    padding: 12px;
+    color: #b8c7dc;
+    font: 13px Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#project-name {
+    color: #aab7ca;
     font-size: 13px;
-    line-height: 1.6;
 }
 
 footer {
     text-align: center;
-    color: #758197;
     padding: 25px;
+    color: #758197;
     font-size: 12px;
 }
 </style>
@@ -135,54 +132,54 @@ footer {
 
 <header>
     <h1>JS-Lua / LÖVE Player</h1>
-    <span id="status">Runtime not loaded</span>
+    <span id="status">Ready</span>
 </header>
 
 <main>
 
-    <h2>LÖVE Game Screen</h2>
+    <h2>Game Screen</h2>
 
     <div class="toolbar">
-        <label class="file-button" for="file">
-            Open .love Game
+        <label class="file-button" for="folder">
+            📁 Open Project Folder
         </label>
 
-        <input id="file" type="file" accept=".love">
+        <input
+            id="folder"
+            type="file"
+            webkitdirectory
+            directory
+            multiple
+        >
 
         <button id="run">▶ Run Game</button>
         <button id="stop">■ Stop</button>
         <button id="fullscreen">⛶ Fullscreen</button>
     </div>
 
-    <div class="game-container" id="game-container">
+    <div id="project-name">No project selected</div>
 
-        <iframe
-            id="love-frame"
-            title="LÖVE game player"
-            allow="autoplay; fullscreen"
-            allowfullscreen>
-        </iframe>
+    <br>
 
+    <div id="game-container">
         <div id="placeholder">
             <div>
-                <h2>LÖVE Player</h2>
-                <p>Select a .love game package to start.</p>
+                <h2>LÖVE 11.5</h2>
+                <p>Select a folder containing main.lua.</p>
             </div>
         </div>
 
+        <iframe
+            id="love-frame"
+            title="LÖVE game"
+            allow="autoplay; fullscreen"
+            allowfullscreen
+            hidden>
+        </iframe>
     </div>
 
-    <h2>About the runtime</h2>
-
-    <p class="info">
-        This player uses the LÖVE WebAssembly runtime.
-        It runs LÖVE Lua projects with the love.load,
-        love.update, love.draw, and other LÖVE callbacks.
-    </p>
-
-    <p class="info">
-        Supported runtime: LÖVE 11.5 through love.js.
-    </p>
+    <h2>Console</h2>
+    <div id="log">JS-Lua initialized.</div>
 
 </main>
 
@@ -193,87 +190,185 @@ footer {
 <script>
 "use strict";
 
-const fileInput = document.getElementById("file");
+const folderInput = document.getElementById("folder");
 const frame = document.getElementById("love-frame");
-const status = document.getElementById("status");
+const statusText = document.getElementById("status");
+const projectName = document.getElementById("project-name");
+const log = document.getElementById("log");
 const placeholder = document.getElementById("placeholder");
-const container = document.getElementById("game-container");
 
-let selectedGame = null;
+let projectFiles = [];
+let projectReady = false;
 let gameURL = null;
+
+const LOVE_PLAYER = "./lovejs/player.js";
+
+function message(text) {
+    log.textContent += "\n" + text;
+}
+
+function setStatus(text) {
+    statusText.textContent = text;
+}
 
 function stopGame() {
     frame.src = "about:blank";
-    placeholder.style.display = "flex";
-    status.textContent = "Game stopped";
+    frame.srcdoc = "";
+    frame.hidden = true;
+
+    placeholder.hidden = false;
 
     if (gameURL) {
         URL.revokeObjectURL(gameURL);
         gameURL = null;
     }
+
+    setStatus("Stopped");
+    message("Game stopped.");
 }
 
-fileInput.addEventListener("change", function() {
-    const file = fileInput.files[0];
+folderInput.addEventListener("change", function(event) {
+    const files = Array.from(event.target.files);
 
-    if (!file) return;
+    projectFiles = [];
+    projectReady = false;
 
-    if (!file.name.toLowerCase().endsWith(".love")) {
-        status.textContent = "Please select a .love file";
+    if (files.length === 0) {
         return;
     }
 
-    selectedGame = file;
-    status.textContent = "Selected: " + file.name;
+    const firstPath = files[0].webkitRelativePath || "";
+    const rootFolder = firstPath.split("/")[0];
+
+    for (const file of files) {
+        const parts = file.webkitRelativePath.split("/");
+
+        // Remove the selected folder's outermost directory.
+        const relativePath = parts.slice(1).join("/");
+
+        if (!relativePath) continue;
+
+        projectFiles.push({
+            file: file,
+            path: relativePath
+        });
+    }
+
+    const mainFile = projectFiles.find(
+        item => item.path === "main.lua"
+    );
+
+    if (!mainFile) {
+        setStatus("main.lua not found");
+        projectName.textContent = "Invalid LÖVE project";
+        log.textContent =
+            "ERROR: main.lua must be in the selected folder's root.";
+        return;
+    }
+
+    projectReady = true;
+
+    projectName.textContent =
+        "Project: " + rootFolder +
+        " | Files: " + projectFiles.length;
+
+    log.textContent =
+        "Project folder loaded successfully.\n" +
+        "Found main.lua.\n" +
+        "Ready to package.";
+
+    setStatus("Project ready");
 });
 
-document.getElementById("run").addEventListener("click", function() {
-    if (!selectedGame) {
-        status.textContent = "Select a .love game first";
+async function buildLoveArchive() {
+    if (typeof JSZip === "undefined") {
+        throw new Error("JSZip could not be loaded.");
+    }
+
+    const zip = new JSZip();
+
+    for (const item of projectFiles) {
+        zip.file(item.path, item.file);
+    }
+
+    setStatus("Packaging project...");
+    message("Creating .love archive...");
+
+    const blob = await zip.generateAsync({
+        type: "blob",
+        compression: "DEFLATE",
+        compressionOptions: {
+            level: 6
+        }
+    });
+
+    return blob;
+}
+
+document.getElementById("run").addEventListener("click", async function() {
+    if (!projectReady) {
+        setStatus("Select a project first");
+        message("ERROR: Select a folder containing main.lua.");
         return;
     }
 
-    if (gameURL) {
-        URL.revokeObjectURL(gameURL);
+    if (!window.isSecureContext) {
+        message("WARNING: Use localhost or HTTPS for browser runtime features.");
     }
 
-    gameURL = URL.createObjectURL(selectedGame);
+    try {
+        stopGame();
 
-    const game = encodeURIComponent(gameURL);
+        const archive = await buildLoveArchive();
 
-    const playerHTML = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport"
-                  content="width=device-width, initial-scale=1">
-            <style>
-                html, body {
-                    margin: 0;
-                    width: 100%;
-                    height: 100%;
-                    overflow: hidden;
-                    background: #080a0f;
-                }
-                canvas {
-                    display: block;
-                    width: 100%;
-                    height: 100%;
-                    object-fit: contain;
-                }
-            </style>
-        </head>
-        <body>
-            <script src="./lovejs/player.js?g=${game}&v=11.5"><\/script>
-        </body>
-        </html>
-    `;
+        gameURL = URL.createObjectURL(archive);
 
-    placeholder.style.display = "none";
+        setStatus("Launching LÖVE...");
+        message("Archive created: " + Math.round(archive.size / 1024) + " KB");
 
-    frame.srcdoc = playerHTML;
-    status.textContent = "Starting LÖVE...";
+        const playerURL =
+            LOVE_PLAYER +
+            "?g=" + encodeURIComponent(gameURL) +
+            "&v=11.5&n=1";
+
+        const playerHTML = `
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #080a0f;
+}
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+</style>
+</head>
+<body>
+<script src="${playerURL.replace(/&/g, "&amp;")}"><\/script>
+</body>
+</html>`;
+
+        placeholder.hidden = true;
+        frame.hidden = false;
+        frame.srcdoc = playerHTML;
+
+        setStatus("LÖVE player launched");
+        message("Starting LÖVE 11.5...");
+
+    } catch (error) {
+        setStatus("Launch failed");
+        message("ERROR: " + error.message);
+        console.error(error);
+    }
 });
 
 document.getElementById("stop").addEventListener("click", stopGame);
@@ -281,12 +376,6 @@ document.getElementById("stop").addEventListener("click", stopGame);
 document.getElementById("fullscreen").addEventListener("click", function() {
     if (frame.requestFullscreen) {
         frame.requestFullscreen();
-    }
-});
-
-frame.addEventListener("load", function() {
-    if (frame.srcdoc) {
-        status.textContent = "LÖVE player launched";
     }
 });
 </script>
