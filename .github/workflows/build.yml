@@ -1,6 +1,6 @@
 
 project:
-  name: JS-Lua-HTML
+  name: JS-Lua
   default: build
   basedir: "."
 
