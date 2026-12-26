@@ -1,71 +1,122 @@
 
 project:
   name: JS-Lua
-  default: build
-  basedir: "."
+  main: ru.aagg.jslua.Main
 
-properties:
-  gwt.args: ""
-  gwt.sdk: "lib/gwt"
+runtime:
+  interpreter: python
 
-classpath:
-  - "${gwt.sdk}/gwt-user.jar"
-  - "${gwt.sdk}/gwt-dev*.jar"
+setup:
+  - "import os"
+  - "import sys"
+  - "import shutil"
+  - "import subprocess"
+  - "from pathlib import Path"
+  - "import yaml"
+  - "ROOT = Path(__file__).parent"
+  - "os.chdir(ROOT)"
+  - "CONFIG = yaml.safe_load(open('build.yml', encoding='utf-8'))"
+  - "PATHS = CONFIG['paths']"
+  - "JAVA = CONFIG['compiler']['java']"
+  - "GWT = CONFIG['compiler']['gwt']"
+  - "OUTPUT = Path(PATHS['output'])"
+  - "OUTPUT.mkdir(parents=True, exist_ok=True)"
 
-targets:
-  javac:
-    description: "Compile java source"
-    tasks:
-      - mkdir:
-          dir: "war/WEB-INF/classes"
+commands:
+  compile:
+    python: |
+      source = Path(PATHS[args])
+      files = list(source.rglob("*.java"))
 
-      - javac:
-          srcdir: "lib/aelua/jslua"
-          includes: "**"
-          encoding: "utf-8"
-          destdir: "war/WEB-INF/classes"
-          source: "1.5"
-          target: "1.5"
-          nowarn: true
-          debug: true
-          debuglevel: "lines,vars,source"
-          classpath: "project.class.path"
+      if files:
+          command = [
+              "javac",
+              "-encoding", JAVA["encoding"],
+              "-source", JAVA["source"],
+              "-target", JAVA["target"],
+              "-d", str(OUTPUT)
+          ]
 
-      - javac:
-          srcdir: "java"
-          includes: "**"
-          encoding: "utf-8"
-          destdir: "war/WEB-INF/classes"
-          source: "1.5"
-          target: "1.5"
-          nowarn: true
-          debug: true
-          debuglevel: "lines,vars,source"
-          classpath: "project.class.path"
+          if JAVA["debug"]:
+              command.append("-g")
 
-      - copy:
-          todir: "war/WEB-INF/classes"
-          fileset:
-            dir: "java"
-            excludes: "**/*.java"
+          if not JAVA["warnings"]:
+              command.append("-nowarn")
 
-  gwtc:
-    depends: javac
-    description: "GWT compile to JavaScript"
-    tasks:
-      - java:
-          failonerror: true
-          fork: true
-          classname: "com.google.gwt.dev.Compiler"
-          classpath:
-            - "java"
-            - "lib/aelua/jslua"
-            - "project.class.path"
-          jvmarg: "-Xmx256M"
-          args:
-            - "${gwt.args}"
-            - "ru.aagg.jslua.Main"
+          jars = list(Path(GWT["sdk"]).glob("*.jar"))
+          classpath = [str(jar) for jar in jars]
 
+          if classpath:
+              command += ["-classpath", os.pathsep.join(classpath)]
+
+          command += [str(file) for file in files]
+          subprocess.run(command, check=True)
+
+  copy_resources:
+    python: |
+      source = Path(PATHS[args])
+
+      for file in source.rglob("*"):
+          if file.is_file() and file.suffix != ".java":
+              destination = OUTPUT / file.relative_to(source)
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(file, destination)
+
+  gwt_compile:
+    python: |
+      jars = list(Path(GWT["sdk"]).glob("*.jar"))
+
+      if not jars:
+          raise RuntimeError("GWT libraries not found")
+
+      classpath = [
+          str(OUTPUT),
+          PATHS["java"],
+          PATHS["jslua"]
+      ] + [str(jar) for jar in jars]
+
+      command = [
+          "java",
+          "-Xmx" + GWT["memory"],
+          "-cp",
+          os.pathsep.join(classpath),
+          "com.google.gwt.dev.Compiler"
+      ]
+
+      command += GWT["arguments"]
+      command.append(CONFIG["project"]["main"])
+
+      subprocess.run(command, check=True)
+
+  clean:
+    python: |
+      if OUTPUT.exists():
+          shutil.rmtree(OUTPUT)
+
+paths:
+  jslua: lib/aelua/jslua
+  java: java
+  output: war/WEB-INF/classes
+
+compiler:
+  java:
+    source: "8"
+    target: "8"
+    encoding: utf-8
+    debug: true
+    warnings: false
+
+  gwt:
+    sdk: lib/gwt
+    memory: 256M
+    arguments: []
+
+tasks:
   build:
-    depends: gwtc
-    description: "Build this project"
+    - compile: jslua
+    - compile: java
+    - copy_resources: java
+    - gwt_compile
+
+  clean:
+    - clean: true
