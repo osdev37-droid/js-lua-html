@@ -119,6 +119,26 @@ jobs:
             exit 1
           fi
 
+      - name: Debug GWT sources
+        run: |
+          echo "=== GWT MODULES ==="
+          find . -name '*.gwt.xml' -print
+
+          echo "=== MAIN JAVA FILES ==="
+          find . -name 'Main.java' -print
+
+          echo "=== JS-LUA JAVA PACKAGES ==="
+          grep -R -n \
+            --include='*.java' \
+            'package ru.aagg.jslua' \
+            java lib/aelua/jslua || true
+
+          echo "=== MAIN ENTRY POINT REFERENCES ==="
+          grep -R -n \
+            'ru.aagg.jslua.Main' \
+            java lib/aelua/jslua || true
+
+      
       # 10. Compile GWT
       - name: Compile GWT
         run: |
