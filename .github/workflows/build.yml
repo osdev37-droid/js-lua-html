@@ -1,55 +1,99 @@
 
-name: JS-Lua Build on YML
+name: JS-Lua Build
 
 on:
   push:
-    branches: [master]
+    branches:
+      - master
   pull_request:
-    branches: [master]
+    branches:
+      - master
   workflow_dispatch:
 
 jobs:
   build:
-    name: Compile JS-Lua in YML
+    name: Compile JS-Lua
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Download repository
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 2. Install Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '8'
 
-      - name: Inspect Java sources
+      # 3. Install Maven
+      - name: Setup Maven
+        uses: stCarolas/setup-maven@v5
+        with:
+          maven-version: 3.9.9
+
+      # 4. Download GWT and dependencies
+      - name: Install GWT
         run: |
-          echo "Searching for JS-Lua entry point..."
-          find java lib/aelua/jslua -type f \
-            \( -name 'Main.java' -o -name 'Main.gwt.xml' \) -print
+          mkdir -p lib/gwt
 
-          echo "Checking package declarations..."
-          grep -R -n \
-            --include="*.java" \
-            "package ru.aagg.jslua" \
-            java lib/aelua/jslua || true
+          cat > gwt-pom.xml <<'EOF'
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>ru.aagg</groupId>
+            <artifactId>jslua-gwt</artifactId>
+            <version>1.0</version>
+            <dependencies>
+              <dependency>
+                <groupId>com.google.gwt</groupId>
+                <artifactId>gwt-user</artifactId>
+                <version>2.10.0</version>
+              </dependency>
+              <dependency>
+                <groupId>com.google.gwt</groupId>
+                <artifactId>gwt-dev</artifactId>
+                <version>2.10.0</version>
+              </dependency>
+            </dependencies>
+          </project>
+          EOF
 
-          echo "Checking GWT module..."
-          find java lib/aelua/jslua -name '*.gwt.xml' -print
+          mvn -f gwt-pom.xml \
+            dependency:copy-dependencies \
+            -DoutputDirectory="$GITHUB_WORKSPACE/lib/gwt"
 
+          echo "Installed GWT libraries:"
+          ls -lh lib/gwt/
+
+      # 5. Verify project
+      - name: Check project
+        run: |
+          test -d java
+          test -d lib/aelua/jslua
+          test -f lib/gwt/gwt-user-2.10.0.jar
+          test -f lib/gwt/gwt-dev-2.10.0.jar
+
+          echo "Project files verified."
+
+      # 6. Prepare output
       - name: Prepare build
-        run: mkdir -p war/WEB-INF/classes
+        run: |
+          mkdir -p war/WEB-INF/classes
 
-      - name: Compile Java sources
+      # 7. Compile JS-Lua and Java
+      - name: Compile Java
         shell: bash
         run: |
           mapfile -d '' SOURCES < <(
-            find lib/aelua/jslua java -name '*.java' -print0
+            find lib/aelua/jslua java \
+              -type f -name '*.java' -print0
           )
 
           if [ ${#SOURCES[@]} -eq 0 ]; then
-            echo "ERROR: No Java sources found!"
+            echo "No Java source files found!"
             exit 1
           fi
 
@@ -57,33 +101,54 @@ jobs:
             -encoding UTF-8 \
             -source 8 \
             -target 8 \
-            -nowarn \
             -g \
-            -classpath "lib/gwt/*:war/WEB-INF/classes" \
+            -classpath "lib/gwt/*" \
             -d war/WEB-INF/classes \
             "${SOURCES[@]}"
 
+      # 8. Copy resources and GWT module descriptors
       - name: Copy resources
         run: |
-          if [ -d java ]; then
-            find java -type f ! -name '*.java' -print0 |
+          for directory in java lib/aelua/jslua; do
+            find "$directory" -type f ! -name '*.java' -print0 |
             while IFS= read -r -d '' file; do
-              destination="war/WEB-INF/classes/${file#java/}"
+              relative="${file#"$directory"/}"
+              destination="war/WEB-INF/classes/$relative"
+
               mkdir -p "$(dirname "$destination")"
               cp "$file" "$destination"
             done
+          done
+
+      # 9. Verify GWT module
+      - name: Check GWT module
+        run: |
+          echo "Looking for GWT module..."
+
+          find java lib/aelua/jslua \
+            -name 'Main.gwt.xml' -print
+
+          if ! find war/WEB-INF/classes \
+            -path '*/ru/aagg/jslua/Main.gwt.xml' \
+            | grep -q .; then
+            echo "ERROR: GWT module descriptor not found!"
+            exit 1
           fi
 
+      # 10. Compile GWT
       - name: Compile GWT
         run: |
           java -Xmx512M \
             -cp "java:lib/aelua/jslua:war/WEB-INF/classes:lib/gwt/*" \
             com.google.gwt.dev.Compiler \
+            -sourceLevel 1.8 \
+            -war war \
             ru.aagg.jslua.Main
 
+      # 11. Upload result
       - name: Upload build
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: JS-Lua-build
           path: war/
+          if-no-files-found: error
