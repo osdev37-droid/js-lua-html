@@ -1,8 +1,8 @@
 
 <module rename-to="hello">
     <inherits name="com.google.gwt.user.User"/>
+    <inherits name="mnj.lua.Lua"/>
 
-    <!-- Include Main.java in this package and its subpackages. -->
     <source path=""/>
 
     <entry-point class="ru.aagg.jslua.Main"/>
