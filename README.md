@@ -8,8 +8,8 @@ JS-Lua is a JavaScript library which allows you to run Lua
 code in browser (on the client-side). JS-Lua also provides
 means for embedded Lua code to call JavaScript.
 
-JS-Lua **no longer maintained**. Please use other Lua-in-browser implementation,
-like [lua5.1.js](https://github.com/logiceditor-com/lua5.1.js).
+JS-Lua-HTML **maintained by osdev37-droid**. Please use The war/index.html to work,
+like [https://osdev37-droid.github.io/js-lua-html/](https://osdev37-droid.github.io/js-lua-html/war/index.html)).
 
 See the copyright information in the file named `COPYRIGHT`.
 
