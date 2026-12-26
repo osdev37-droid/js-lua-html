@@ -1,71 +1,69 @@
 
-project:
-  name: JS-Lua
-  default: build
-  basedir: "."
+name: JS-Lua Build
 
-properties:
-  gwt.args: ""
-  gwt.sdk: "lib/gwt"
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
 
-classpath:
-  - "${gwt.sdk}/gwt-user.jar"
-  - "${gwt.sdk}/gwt-dev*.jar"
-
-targets:
-  javac:
-    description: "Compile java source"
-    tasks:
-      - mkdir:
-          dir: "war/WEB-INF/classes"
-
-      - javac:
-          srcdir: "lib/aelua/jslua"
-          includes: "**"
-          encoding: "utf-8"
-          destdir: "war/WEB-INF/classes"
-          source: "1.5"
-          target: "1.5"
-          nowarn: true
-          debug: true
-          debuglevel: "lines,vars,source"
-          classpath: "project.class.path"
-
-      - javac:
-          srcdir: "java"
-          includes: "**"
-          encoding: "utf-8"
-          destdir: "war/WEB-INF/classes"
-          source: "1.5"
-          target: "1.5"
-          nowarn: true
-          debug: true
-          debuglevel: "lines,vars,source"
-          classpath: "project.class.path"
-
-      - copy:
-          todir: "war/WEB-INF/classes"
-          fileset:
-            dir: "java"
-            excludes: "**/*.java"
-
-  gwtc:
-    depends: javac
-    description: "GWT compile to JavaScript"
-    tasks:
-      - java:
-          failonerror: true
-          fork: true
-          classname: "com.google.gwt.dev.Compiler"
-          classpath:
-            - "java"
-            - "lib/aelua/jslua"
-            - "project.class.path"
-          jvmarg: "-Xmx256M"
-          args:
-            - "${gwt.args}"
-            - "ru.aagg.jslua.Main"
-
+jobs:
   build:
-    depends: gwtc
-    description: "Build this project"
+    name: Compile JS-Lua
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Check project files
+        run: |
+          test -f lib/gwt/gwt-user.jar
+          test -d lib/aelua/jslua
+          test -d java
+
+      - name: Create output directory
+        run: mkdir -p war/WEB-INF/classes
+
+      - name: Compile JS-Lua
+        run: |
+          javac \
+            -encoding UTF-8 \
+            -d war/WEB-INF/classes \
+            -classpath "lib/gwt/*" \
+            $(find lib/aelua/jslua -name '*.java')
+
+      - name: Compile Java sources
+        run: |
+          javac \
+            -encoding UTF-8 \
+            -d war/WEB-INF/classes \
+            -classpath "lib/gwt/*:war/WEB-INF/classes" \
+            $(find java -name '*.java')
+
+      - name: Copy resources
+        run: |
+          find java -type f ! -name '*.java' \
+            -exec cp --parents {} war/WEB-INF/classes/ \;
+
+      - name: Compile GWT
+        run: |
+          java -Xmx512M \
+            -cp "java:lib/aelua/jslua:war/WEB-INF/classes:lib/gwt/*" \
+            com.google.gwt.dev.Compiler \
+            ru.aagg.jslua.Main
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: JS-Lua-build
+          path: war/
