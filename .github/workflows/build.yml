@@ -23,20 +23,16 @@ jobs:
           distribution: temurin
           java-version: '8'
 
-      - name: Prepare build
-        shell: bash
+      - name: Prepare directories
         run: |
           mkdir -p build
           mkdir -p lib/gwt
           mkdir -p war
 
       - name: Download GWT 2.0.4
-        shell: bash
         run: |
           cat > build/pom.xml <<'EOF'
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
             <modelVersion>4.0.0</modelVersion>
             <groupId>ru.aagg</groupId>
             <artifactId>jslua-build</artifactId>
@@ -61,37 +57,75 @@ jobs:
             -DoutputDirectory="$GITHUB_WORKSPACE/lib/gwt" \
             -DincludeScope=runtime
 
-      - name: Verify source files
+      - name: Find Lua library sources
         shell: bash
         run: |
-          echo "Checking GWT module..."
-          test -f java/ru/aagg/jslua/Main.gwt.xml
+          echo "Searching for Lua.java and BaseLib.java..."
 
-          echo "Checking Java entry point..."
+          find lib/aelua/jslua -type f \
+            \( -name "Lua.java" -o -name "BaseLib.java" \) \
+            -print
+
+          LUA_DIR=$(find lib/aelua/jslua \
+            -type d -path "*/mnj/lua" -print -quit)
+
+          if [ -z "$LUA_DIR" ]; then
+            echo "ERROR: Cannot find the mnj/lua source directory."
+            echo "Repository source tree:"
+            find lib/aelua/jslua -maxdepth 5 -type f | head -200
+            exit 1
+          fi
+
+          echo "Found Lua package: $LUA_DIR"
+
+          mkdir -p java/mnj
+          cp -a "$LUA_DIR" java/mnj/
+
+          echo "Copied Lua source files:"
+          find java/mnj/lua -type f -name "*.java" -print
+
+      - name: Create Lua GWT module
+        shell: bash
+        run: |
+          mkdir -p java/mnj/lua
+
+          cat > java/mnj/lua/Lua.gwt.xml <<'EOF'
+          <module>
+              <source path=""/>
+          </module>
+          EOF
+
+          echo "Created mnj.lua.Lua GWT module."
+
+      - name: Configure Main GWT module
+        shell: bash
+        run: |
+          if ! grep -q 'mnj.lua.Lua' java/ru/aagg/jslua/Main.gwt.xml; then
+            sed -i \
+              '/com.google.gwt.user.User/a\    <inherits name="mnj.lua.Lua"/>' \
+              java/ru/aagg/jslua/Main.gwt.xml
+          fi
+
+          cat java/ru/aagg/jslua/Main.gwt.xml
+
+      - name: Verify Java sources
+        shell: bash
+        run: |
+          echo "Main.java:"
           test -f java/ru/aagg/jslua/Main.java
 
-          echo "Checking entry point package..."
-          grep -q "package ru.aagg.jslua;" \
-            java/ru/aagg/jslua/Main.java
+          echo "Lua.java:"
+          test -f java/mnj/lua/Lua.java
 
-          echo "Checking module source path..."
-          grep -q '<source path=""/>' \
-            java/ru/aagg/jslua/Main.gwt.xml
+          echo "BaseLib.java:"
+          test -f java/mnj/lua/BaseLib.java
 
-          echo "Main.java:"
-          sed -n '1,100p' java/ru/aagg/jslua/Main.java
-
-          echo "Main.gwt.xml:"
-          cat java/ru/aagg/jslua/Main.gwt.xml
+          echo "All checks passed."
 
       - name: Compile GWT module
         shell: bash
         run: |
           set -e
-
-          mkdir -p war
-
-          echo "Compiling ru.aagg.jslua.Main..."
 
           java -Xmx512M \
             -cp "java:lib/aelua/jslua:lib/gwt/*" \
@@ -107,11 +141,11 @@ jobs:
           find war -type f -print
 
           if [ -z "$(find war -type f -name '*.js' -print -quit)" ]; then
-            echo "ERROR: No JavaScript output was generated."
+            echo "ERROR: No JavaScript output generated."
             exit 1
           fi
 
-          echo "GWT build completed!"
+          echo "Build successful!"
 
       - name: Upload build
         uses: actions/upload-artifact@v4
