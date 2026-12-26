@@ -16,32 +16,26 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Checkout repository
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Install Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '8'
 
-      # Setup Maven
       - name: Setup Maven
         uses: stCarolas/setup-maven@v5
         with:
           maven-version: 3.9.9
 
-      # Download GWT 2.0.4
-      - name: Install GWT
+      - name: Install GWT 2.0.4
         run: |
           mkdir -p lib/gwt
 
           cat > gwt-pom.xml <<'EOF'
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
             <modelVersion>4.0.0</modelVersion>
             <groupId>ru.aagg</groupId>
             <artifactId>jslua-gwt</artifactId>
@@ -61,38 +55,31 @@ jobs:
           </project>
           EOF
 
-          mvn -f gwt-pom.xml \
-            dependency:copy-dependencies \
+          mvn -f gwt-pom.xml dependency:copy-dependencies \
             -DoutputDirectory="$GITHUB_WORKSPACE/lib/gwt"
 
-          ls -lh lib/gwt/
-
-      # Prepare directories
       - name: Prepare Build
-        run: |
-          mkdir -p war/WEB-INF/classes
+        run: mkdir -p war/WEB-INF/classes
 
-      # Inspect original source structure
-      - name: Debug GWT Sources
+      - name: Inspect Project
         run: |
+          echo "=== PROJECT FILES ==="
+          find . -maxdepth 4 -type f | sort | head -300
+
           echo "=== GWT MODULES ==="
-          find . -name '*.gwt.xml' -print
+          find . -type f -name '*.gwt.xml' -print
 
           echo "=== MAIN JAVA FILES ==="
-          find . -name 'Main.java' -print
+          find . -type f -name 'Main.java' -print
 
-          echo "=== PACKAGE DECLARATIONS ==="
-          grep -R -n \
-            --include='*.java' \
-            'package ru.aagg.jslua' \
-            java lib/aelua/jslua || true
+          echo "=== JAVA PACKAGES ==="
+          grep -R -n --include='*.java' \
+            '^package ' java lib/aelua/jslua || true
 
-          echo "=== MAIN REFERENCES ==="
-          grep -R -n \
-            'ru.aagg.jslua.Main' \
-            java lib/aelua/jslua || true
+          echo "=== GWT MODULE CONTENTS ==="
+          find . -name '*.gwt.xml' \
+            -exec sh -c 'echo "FILE: $1"; cat "$1"' _ {} \;
 
-      # Compile all Java sources
       - name: Compile Java
         shell: bash
         run: |
@@ -102,7 +89,7 @@ jobs:
           )
 
           if [ ${#SOURCES[@]} -eq 0 ]; then
-            echo "ERROR: No Java files found!"
+            echo "ERROR: No Java sources found"
             exit 1
           fi
 
@@ -115,7 +102,6 @@ jobs:
             -d war/WEB-INF/classes \
             "${SOURCES[@]}"
 
-      # Copy non-Java resources
       - name: Copy Resources
         run: |
           for directory in java lib/aelua/jslua; do
@@ -130,16 +116,21 @@ jobs:
             done
           done
 
-      # Check GWT module
       - name: Verify GWT Module
         run: |
+          echo "=== MODULE DESCRIPTORS ==="
+          find war/WEB-INF/classes -name '*.gwt.xml' -print
+
           echo "=== COMPILED CLASSES ==="
           find war/WEB-INF/classes -name '*.class' -print
 
-          echo "=== COPIED MODULES ==="
-          find war/WEB-INF/classes -name '*.gwt.xml' -print
+          echo "=== EXPECTED MODULE ==="
+          if [ -f war/WEB-INF/classes/ru/aagg/jslua/Main.gwt.xml ]; then
+            echo "Found Main.gwt.xml"
+          else
+            echo "Main.gwt.xml not found at expected location."
+          fi
 
-      # Compile GWT
       - name: Compile GWT
         run: |
           java -Xmx512M \
@@ -149,7 +140,6 @@ jobs:
             -war war \
             ru.aagg.jslua.Main
 
-      # Upload result
       - name: Upload Build
         if: success()
         uses: actions/upload-artifact@v4
