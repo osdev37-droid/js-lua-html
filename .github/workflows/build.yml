@@ -131,14 +131,51 @@ jobs:
             echo "Main.gwt.xml not found at expected location."
           fi
 
+     
       - name: Compile GWT
+        shell: bash
         run: |
+          echo "Searching for GWT modules..."
+
+          MODULES=$(find java lib/aelua/jslua war/WEB-INF/classes \
+            -name '*.gwt.xml' -type f)
+
+          if [ -z "$MODULES" ]; then
+            echo "::error::No GWT module descriptors found."
+            exit 1
+          fi
+
+          echo "$MODULES"
+
+          MODULE=$(echo "$MODULES" | head -n 1)
+
+          MODULE_NAME=$(basename "$MODULE" .gwt.xml)
+
+          MODULE_DIR=$(dirname "$MODULE")
+
+          PACKAGE=$(echo "$MODULE_DIR" | sed \
+            -e 's#^war/WEB-INF/classes/##' \
+            -e 's#^java/##' \
+            -e 's#^lib/aelua/jslua/##' \
+            -e 's#/#.#g')
+
+          if [ "$PACKAGE" = "." ]; then
+            PACKAGE=""
+          fi
+
+          if [ -n "$PACKAGE" ]; then
+            MODULE_NAME="$PACKAGE.$MODULE_NAME"
+          fi
+
+          echo "Compiling module: $MODULE_NAME"
+
           java -Xmx512M \
             -cp "java:lib/aelua/jslua:war/WEB-INF/classes:lib/gwt/*" \
             com.google.gwt.dev.Compiler \
             -logLevel INFO \
             -war war \
-            ru.aagg.jslua.Main
+            "$MODULE_NAME"
+
 
       - name: Upload Build
         if: success()
