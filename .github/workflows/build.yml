@@ -23,13 +23,10 @@ jobs:
           distribution: temurin
           java-version: '8'
 
-      - name: Set up Maven
-        uses: actions/setup-maven@v5
-        with:
-          maven-version: '3.9.9'
+      - name: Check Maven
+        run: mvn --version
 
       - name: Download GWT 2.0.4
-        shell: bash
         run: |
           mkdir -p lib/gwt
 
@@ -52,26 +49,20 @@ jobs:
           find . -name "Main.java" -not -path "./.git/*" -print
 
           echo ""
-          echo "Checking expected entry point..."
-          if [ -f "java/ru/aagg/jslua/Main.java" ]; then
-            echo "FOUND: java/ru/aagg/jslua/Main.java"
-            sed -n '1,180p' java/ru/aagg/jslua/Main.java
-          else
-            echo "NOT FOUND: java/ru/aagg/jslua/Main.java"
-          fi
+          echo "Main.gwt.xml:"
+          cat java/ru/aagg/jslua/Main.gwt.xml
 
           echo ""
-          echo "GWT module descriptor:"
-          if [ -f "java/ru/aagg/jslua/Main.gwt.xml" ]; then
-            cat java/ru/aagg/jslua/Main.gwt.xml
+          echo "Main.java:"
+          if [ -f java/ru/aagg/jslua/Main.java ]; then
+            sed -n '1,200p' java/ru/aagg/jslua/Main.java
           else
-            echo "Main.gwt.xml not found in expected location."
+            echo "Main.java NOT FOUND"
           fi
 
-      - name: Prepare build directories
+      - name: Prepare directories
         run: |
           mkdir -p war/WEB-INF/classes
-          mkdir -p war/WEB-INF/lib
           mkdir -p build/gwt-extra
 
       - name: Compile Java sources
@@ -79,75 +70,55 @@ jobs:
         run: |
           set -e
 
-          SOURCES=""
+          find java lib/aelua/jslua \
+            -name "*.java" \
+            -print > build-sources.txt
 
-          if [ -d "java" ]; then
-            SOURCES="$SOURCES $(find java -name '*.java')"
-          fi
-
-          if [ -d "lib/aelua/jslua" ]; then
-            SOURCES="$SOURCES $(find lib/aelua/jslua -name '*.java')"
-          fi
-
-          if [ -n "$SOURCES" ]; then
-            javac \
-              -encoding UTF-8 \
-              -source 1.5 \
-              -target 1.5 \
-              -nowarn \
-              -classpath "lib/gwt/*" \
-              -d war/WEB-INF/classes \
-              $SOURCES
-          else
-            echo "No Java source files found."
+          if [ ! -s build-sources.txt ]; then
+            echo "No Java source files found!"
             exit 1
           fi
+
+          javac \
+            -encoding UTF-8 \
+            -source 1.5 \
+            -target 1.5 \
+            -nowarn \
+            -classpath "lib/gwt/*" \
+            -d war/WEB-INF/classes \
+            @build-sources.txt
 
       - name: Copy resources
         shell: bash
         run: |
-          if [ -d java ]; then
-            find java -type f ! -name "*.java" \
-              ! -name "*.gwt.xml" \
-              -exec cp --parents {} war/WEB-INF/classes/ \;
-          fi
-
-          if [ -d lib/aelua/jslua ]; then
-            find lib/aelua/jslua -type f ! -name "*.java" \
-              -exec cp --parents {} war/WEB-INF/classes/ \;
-          fi
+          for dir in java lib/aelua/jslua; do
+            if [ -d "$dir" ]; then
+              find "$dir" -type f ! -name "*.java" \
+                ! -name "*.gwt.xml" \
+                -exec cp --parents {} war/WEB-INF/classes/ \;
+            fi
+          done
 
           mkdir -p war/WEB-INF/classes/ru/aagg/jslua
           cp java/ru/aagg/jslua/Main.gwt.xml \
             war/WEB-INF/classes/ru/aagg/jslua/Main.gwt.xml
 
-      - name: Verify GWT entry point
+      - name: Verify entry point
         shell: bash
         run: |
-          echo "Checking compiled entry point..."
-
-          if [ -f "war/WEB-INF/classes/ru/aagg/jslua/Main.class" ]; then
-            echo "Main.class exists."
+          echo "Checking Main.class..."
+          if [ -f war/WEB-INF/classes/ru/aagg/jslua/Main.class ]; then
+            echo "Main.class FOUND"
           else
-            echo "Main.class does not exist."
-            echo "GWT may be unable to resolve ru.aagg.jslua.Main."
+            echo "Main.class MISSING"
           fi
 
-          echo ""
           echo "Checking module descriptor..."
           cat java/ru/aagg/jslua/Main.gwt.xml
-
-          echo ""
-          echo "Checking Java package declaration..."
-          grep -n "^package " java/ru/aagg/jslua/Main.java || true
 
       - name: Compile GWT module
         shell: bash
         run: |
-          set -e
-
-          echo "Compiling module: ru.aagg.jslua.Main"
-
           java -Xmx512M \
             -cp "java:lib/aelua/jslua:war/WEB-INF/classes:lib/gwt/*" \
             com.google.gwt.dev.Compiler \
