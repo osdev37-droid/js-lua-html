@@ -34,32 +34,16 @@ jobs:
           maven-version: 3.9.9
 
       # 4. Download GWT and dependencies
-      - name: Install GWT
+     
+      - name: Compile GWT
         run: |
-          mkdir -p lib/gwt
+          java -Xmx512M \
+            -cp "java:lib/aelua/jslua:war/WEB-INF/classes:lib/gwt/*" \
+            com.google.gwt.dev.Compiler \
+            -logLevel INFO \
+            -war war \
+            ru.aagg.jslua.Main
 
-          cat > gwt-pom.xml <<'EOF'
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-            <modelVersion>4.0.0</modelVersion>
-            <groupId>ru.aagg</groupId>
-            <artifactId>jslua-gwt</artifactId>
-            <version>1.0</version>
-            <dependencies>
-              <dependency>
-                <groupId>com.google.gwt</groupId>
-                <artifactId>gwt-user</artifactId>
-                <version>2.10.0</version>
-              </dependency>
-              <dependency>
-                <groupId>com.google.gwt</groupId>
-                <artifactId>gwt-dev</artifactId>
-                <version>2.10.0</version>
-              </dependency>
-            </dependencies>
-          </project>
-          EOF
 
           mvn -f gwt-pom.xml \
             dependency:copy-dependencies \
